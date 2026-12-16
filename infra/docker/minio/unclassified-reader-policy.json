@@ -1,0 +1,28 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListUnclassifiedPartitionsOnly",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::aegisc2-lakehouse"],
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "warehouse/aegisc2/telemetry_archive/data/domain=AIR/classification=UNCLASSIFIED/*",
+            "warehouse/aegisc2/telemetry_archive/data/domain=MARITIME/classification=UNCLASSIFIED/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReadUnclassifiedParquetObjectsOnly",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::aegisc2-lakehouse/warehouse/aegisc2/telemetry_archive/data/domain=AIR/classification=UNCLASSIFIED/*",
+        "arn:aws:s3:::aegisc2-lakehouse/warehouse/aegisc2/telemetry_archive/data/domain=MARITIME/classification=UNCLASSIFIED/*"
+      ]
+    }
+  ]
+}

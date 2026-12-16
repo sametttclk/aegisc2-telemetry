@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegisc2.local/schemas/telemetry-envelope.schema.json",
+  "title": "AegisC2 STANAG 4774/4778 Telemetry Envelope",
+  "type": "object",
+  "required": ["schemaVersion", "bindingInformation", "confidentialityLabel", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "bindingInformation": {
+      "type": "object",
+      "required": [
+        "standard",
+        "bindingAlgorithm",
+        "dataDigestAlgorithm",
+        "dataDigest",
+        "metadataDigest",
+        "signature",
+        "keyId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "standard": { "type": "string", "const": "STANAG-4778" },
+        "bindingAlgorithm": { "type": "string", "const": "HMAC-SHA256" },
+        "dataDigestAlgorithm": { "type": "string", "const": "SHA-256" },
+        "dataDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "metadataDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "signature": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "keyId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "confidentialityLabel": {
+      "type": "object",
+      "required": [
+        "standard",
+        "policyIdentifier",
+        "classification",
+        "categories",
+        "originatorId",
+        "creationDateTime"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "standard": { "type": "string", "const": "STANAG-4774" },
+        "policyIdentifier": { "type": "string", "minLength": 1 },
+        "classification": {
+          "type": "string",
+          "enum": ["UNCLASSIFIED", "NATO_RESTRICTED", "NATO_CONFIDENTIAL", "NATO_SECRET"]
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tagName", "values"],
+            "additionalProperties": false,
+            "properties": {
+              "tagName": { "type": "string", "minLength": 1 },
+              "values": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 },
+                "minItems": 1
+              }
+            }
+          }
+        },
+        "originatorId": { "type": "string", "minLength": 1 },
+        "creationDateTime": { "type": "string", "format": "date-time" },
+        "reviewDateTime": { "type": "string", "format": "date-time" }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "trackId",
+        "domain",
+        "platformIdentifier",
+        "latitude",
+        "longitude",
+        "altitudeMeters",
+        "speedKnots",
+        "headingDegrees",
+        "eventTime"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "trackId": { "type": "string", "pattern": "^(ADSB:[0-9A-F]{6}|AIS:[0-9]{9})$" },
+        "domain": { "type": "string", "enum": ["AIR", "MARITIME"] },
+        "platformIdentifier": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "callsign": { "type": ["string", "null"], "maxLength": 32 },
+        "latitude": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+        "longitude": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+        "altitudeMeters": { "type": "number", "minimum": -500.0, "maximum": 50000.0 },
+        "speedKnots": { "type": "number", "minimum": 0.0 },
+        "headingDegrees": { "type": "number", "minimum": 0.0, "exclusiveMaximum": 360.0 },
+        "eventTime": { "type": "string", "format": "date-time" },
+        "rawNmea": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

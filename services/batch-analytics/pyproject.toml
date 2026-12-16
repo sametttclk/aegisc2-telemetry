@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegisc2-batch-analytics"
+version = "0.1.0"
+description = "Apache Spark cold-storage Lakehouse archival and post-mission analytics for AegisC2 Telemetry"
+requires-python = ">=3.11"
+dependencies = [
+    "pyspark>=3.5.3,<4.0",
+    "pyarrow>=18.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,342 @@
+name: aegisc2-telemetry
+
+services:
+  # ============================================================================
+  # Event Backbone — Apache Kafka (KRaft Mode, Zero ZooKeeper)
+  # ============================================================================
+  kafka:
+    image: apache/kafka:3.8.1
+    container_name: aegisc2-kafka
+    hostname: kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_COMPRESSION_TYPE: lz4
+      KAFKA_LOG_RETENTION_HOURS: 24
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    networks:
+      - aegisc2-net
+
+  kafka-init:
+    image: apache/kafka:3.8.1
+    container_name: aegisc2-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ./kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/create-topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:9092
+    restart: "no"
+    networks:
+      - aegisc2-net
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: aegisc2-kafka-ui
+    ports:
+      - "8085:8080"
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_CLUSTERS_0_NAME: aegisc2-kraft
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Operational Spatial Database — PostgreSQL 16 + PostGIS 3.4 (with RLS)
+  # ============================================================================
+  postgres-postgis:
+    image: postgis/postgis:16-3.4
+    container_name: aegisc2-postgis
+    hostname: postgres-postgis
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-aegisc2}
+      POSTGRES_USER: ${POSTGRES_USER:-aegisc2_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegisc2_admin_dev_2026}
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aegisc2_admin} -d ${POSTGRES_DB:-aegisc2}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Hot State Cache — Redis 7
+  # ============================================================================
+  redis:
+    image: redis:7.4-alpine
+    container_name: aegisc2-redis
+    hostname: redis
+    ports:
+      - "6379:6379"
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-aegisc2_redis_dev_2026}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-aegisc2_redis_dev_2026} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Cold Storage Lakehouse — MinIO (S3 Compatible for Iceberg / Parquet)
+  # ============================================================================
+  minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    container_name: aegisc2-minio
+    hostname: minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-aegisc2_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-aegisc2_minio_dev_2026}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local >/dev/null 2>&1 || curl -sf http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - aegisc2-net
+
+  minio-init:
+    image: minio/mc:RELEASE.2024-11-05T11-29-45Z
+    container_name: aegisc2-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    volumes:
+      - ./minio/init-buckets.sh:/scripts/init-buckets.sh:ro
+      - ./minio/unclassified-reader-policy.json:/scripts/unclassified-reader-policy.json:ro
+    entrypoint: ["/bin/sh", "/scripts/init-buckets.sh"]
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-aegisc2_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-aegisc2_minio_dev_2026}
+      MINIO_BUCKET: ${MINIO_BUCKET:-aegisc2-lakehouse}
+    restart: "no"
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Stream Processing Cluster — Apache Flink (Java 21)
+  # ============================================================================
+  flink-jobmanager:
+    image: flink:1.20.0-java21
+    container_name: aegisc2-flink-jm
+    hostname: flink-jobmanager
+    ports:
+      - "8081:8081"
+    command: jobmanager
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        state.backend.type: rocksdb
+        execution.checkpointing.interval: 10000
+        execution.checkpointing.mode: EXACTLY_ONCE
+        s3.endpoint: http://minio:9000
+        s3.path.style.access: true
+        s3.access-key: ${MINIO_ROOT_USER:-aegisc2_minio}
+        s3.secret-key: ${MINIO_ROOT_PASSWORD:-aegisc2_minio_dev_2026}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/overview >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - aegisc2-net
+
+  flink-taskmanager:
+    image: flink:1.20.0-java21
+    container_name: aegisc2-flink-tm
+    hostname: flink-taskmanager
+    command: taskmanager
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        state.backend.type: rocksdb
+        s3.endpoint: http://minio:9000
+        s3.path.style.access: true
+        s3.access-key: ${MINIO_ROOT_USER:-aegisc2_minio}
+        s3.secret-key: ${MINIO_ROOT_PASSWORD:-aegisc2_minio_dev_2026}
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Batch & Lakehouse Cluster — Apache Spark
+  # ============================================================================
+  spark-master:
+    image: apache/spark:3.5.3-python3
+    container_name: aegisc2-spark-master
+    hostname: spark-master
+    ports:
+      - "8082:8080"
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/ >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - aegisc2-net
+
+  spark-worker:
+    image: apache/spark:3.5.3-python3
+    container_name: aegisc2-spark-worker
+    hostname: spark-worker
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    environment:
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 1g
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Phase 1 Active Service — Python 3.11+ ADS-B / AIS Telemetry Simulator
+  # ============================================================================
+  telemetry-simulator:
+    build:
+      context: ../../services/telemetry-simulator
+      dockerfile: Dockerfile
+    container_name: aegisc2-telemetry-simulator
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      STANAG_HMAC_KEY_ID: ${STANAG_HMAC_KEY_ID:-aegis-hmac-key-2026-v1}
+      STANAG_HMAC_SECRET: ${STANAG_HMAC_SECRET:-aegisc2-dev-stanag4778-hmac-signing-key-2026-change-in-prod}
+      SIMULATOR_EVENTS_PER_SEC: ${SIMULATOR_EVENTS_PER_SEC:-1000}
+      SIMULATOR_FAULT_RATE: ${SIMULATOR_FAULT_RATE:-0.02}
+      SIMULATOR_SCENARIO: ${SIMULATOR_SCENARIO:-aegean_mixed}
+    restart: unless-stopped
+    networks:
+      - aegisc2-net
+
+  # ============================================================================
+  # Application Services (Full-Stack Profile — Active Implementation Phases 3-4)
+  # ============================================================================
+  c2-core:
+    build:
+      context: ../../services/c2-core
+      dockerfile: Dockerfile
+    container_name: aegisc2-c2-core
+    profiles: ["full"]
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres-postgis:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-postgis:5432/${POSTGRES_DB:-aegisc2}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_APP_USER:-aegisc2_app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_APP_PASSWORD:-aegisc2_app_dev_2026}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegisc2_redis_dev_2026}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      JWT_SECRET: ${JWT_SECRET:-aegisc2-dev-jwt-signing-secret-key-minimum-32-bytes-2026}
+      STANAG_HMAC_SECRET: ${STANAG_HMAC_SECRET:-aegisc2-dev-stanag4778-hmac-signing-key-2026-change-in-prod}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - aegisc2-net
+
+  cop-frontend:
+    build:
+      context: ../../apps/cop-frontend
+      dockerfile: Dockerfile
+    container_name: aegisc2-cop-frontend
+    profiles: ["full"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      c2-core:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - aegisc2-net
+
+networks:
+  aegisc2-net:
+    driver: bridge
+    name: aegisc2-net
+
+volumes:
+  kafka-data:
+  postgis-data:
+  redis-data:
+  minio-data:

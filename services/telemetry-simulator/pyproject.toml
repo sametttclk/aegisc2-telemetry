@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegisc2-telemetry-simulator"
+version = "0.1.0"
+description = "Multi-domain ADS-B & AIS telemetry generator with STANAG 4774/4778 cryptographic envelopes"
+requires-python = ">=3.11"
+dependencies = [
+    "confluent-kafka>=2.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "jsonschema>=4.23.0",
+    "pyyaml>=6.0.2",
+    "ruff>=0.8.0",
+]
+
+[project.scripts]
+aegisc2-simulator = "simulator.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

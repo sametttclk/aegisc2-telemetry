@@ -1,0 +1,6 @@
+# Root Docker Compose entrypoint (Docker Compose v2.20+)
+# Delegates to the canonical stack definition in infra/docker/docker-compose.yml
+# so both `docker compose up -d` and `docker compose -f infra/docker/docker-compose.yml up -d`
+# operate on a single source of truth.
+include:
+  - infra/docker/docker-compose.yml

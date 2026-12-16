@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="urn:nato:stanag:4774:confidentialitymetadatalabel:1:0"
+           xmlns:s4774="urn:nato:stanag:4774:confidentialitymetadatalabel:1:0"
+           elementFormDefault="qualified">
+
+  <xs:element name="OriginatorConfidentialityLabel" type="s4774:OriginatorConfidentialityLabelType"/>
+
+  <xs:complexType name="OriginatorConfidentialityLabelType">
+    <xs:sequence>
+      <xs:element name="ConfidentialityInformation" type="s4774:ConfidentialityInformationType"/>
+      <xs:element name="CreationDateTime" type="xs:dateTime"/>
+      <xs:element name="ReviewDateTime" type="xs:dateTime" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ConfidentialityInformationType">
+    <xs:sequence>
+      <xs:element name="PolicyIdentifier" type="xs:string"/>
+      <xs:element name="Classification" type="s4774:ClassificationEnum"/>
+      <xs:element name="Category" type="s4774:CategoryType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="ClassificationEnum">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="UNCLASSIFIED"/>
+      <xs:enumeration value="NATO_RESTRICTED"/>
+      <xs:enumeration value="NATO_CONFIDENTIAL"/>
+      <xs:enumeration value="NATO_SECRET"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="CategoryType">
+    <xs:sequence>
+      <xs:element name="GenericValue" type="xs:string" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="TagName" type="xs:string" use="required"/>
+    <xs:attribute name="Type" type="xs:string" use="required"/>
+  </xs:complexType>
+</xs:schema>
